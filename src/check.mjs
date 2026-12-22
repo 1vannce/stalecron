@@ -19,7 +19,7 @@ const toRepo = (data) => ({
   pushedAt: data.pushed_at ?? null,
 });
 
-async function listOwnedRepos(client, owner, notes) {
+async function listOwnedRepos(client, owner, result) {
   let me = null;
   try {
     me = (await client.get('/user')).login;
@@ -28,7 +28,10 @@ async function listOwnedRepos(client, owner, notes) {
     if (error.kind !== 'forbidden') throw error;
   }
   const mine = me?.toLowerCase() === owner.toLowerCase();
-  if (!mine) notes.push(`Only public repos of ${owner} are checked, because the token does not belong to ${owner}.`);
+  if (!mine) {
+    result.publicOnly = true;
+    result.notes.push(`Only public repos of ${owner} are checked, because the token does not belong to ${owner}.`);
+  }
   const path = mine
     ? '/user/repos?affiliation=owner&per_page=100'
     : `/users/${encodeURIComponent(owner)}/repos?type=owner&per_page=100`;
@@ -138,7 +141,15 @@ async function checkRepo(client, repo, now, result) {
 // repos: ['owner/name'], owners: ['name']. Reads only. Never throws for a GitHub error:
 // it goes in `errors`, and `ok` is true only when there are no errors and no problems.
 export async function check({ client, repos = [], owners = [], now = Date.now() }) {
-  const result = { checkedAt: new Date(now).toISOString(), ok: false, repos: 0, workflows: [], errors: [], notes: [] };
+  const result = {
+    checkedAt: new Date(now).toISOString(),
+    ok: false,
+    publicOnly: false, // true when an owner's private repos could not be listed
+    repos: 0,
+    workflows: [],
+    errors: [],
+    notes: [],
+  };
   let fatal = null;
   // `where` is the repo, when the error belongs to one. Unknown visibility stays null.
   const record = (error, where = {}) => {
@@ -151,7 +162,7 @@ export async function check({ client, repos = [], owners = [], now = Date.now() 
   for (const owner of owners) {
     if (fatal) break;
     try {
-      for (const repo of await listOwnedRepos(client, owner, result.notes)) queue.set(repo.name.toLowerCase(), repo);
+      for (const repo of await listOwnedRepos(client, owner, result)) queue.set(repo.name.toLowerCase(), repo);
     } catch (error) {
       record(error);
     }

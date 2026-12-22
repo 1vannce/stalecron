@@ -113,6 +113,7 @@ test('an error fails the job, leaves the issue open, and never says all is fine'
   assert.match(log, /::error::.*rate limit/);
   assert.equal(writes[0].body.state, 'open');
   assert.match(writes[0].body.body, /did not finish/);
+  assert.doesNotMatch(writes[0].body.body, /No problems/);
   assert.equal((await action({ routes })).writes.length, 0);
 });
 
@@ -135,4 +136,68 @@ test('a workflow name cannot add markdown, mentions, or table cells', async () =
   const routes = repoRoutes(repo(HOME, { visibility: 'public' }), [workflow(1, { name, runs: [run('failure')] })]);
   const { writes } = await action({ routes });
   assert.match(writes[0].body.body, /\| `' @someone \/ \[x\]\(https:\/\/example\.com\) '` \|/);
+});
+
+// The body the Action wrote for a run, fed into the next run.
+const next = (writes, extra) => [report({ body: writes[0].body.body, ...extra })];
+
+test('an unfinished check keeps the last full report until a full check works', async () => {
+  const routes = { [`GET /repos/${HOME}/actions/workflows/1/runs`]: reply(429) };
+  const first = await action({});
+  const second = await action({ routes, issues: next(first.writes) });
+  const third = await action({ routes, issues: next(second.writes) });
+  for (const { writes } of [second, third]) {
+    assert.equal(writes[0].body.state, 'open');
+    assert.equal(writes[0].body.body.match(/Home nightly/g).length, 1);
+    assert.equal(writes[0].body.body.match(/### Earlier report/g).length, 1);
+  }
+  const fixed = await action({ homeRuns: [run('success')], issues: next(third.writes) });
+  assert.equal(fixed.writes[0].body.state, 'closed');
+  assert.doesNotMatch(fixed.writes[0].body.body, /Earlier report|Home nightly/);
+});
+
+test('a token that lost the private repos cannot close the issue', async () => {
+  const inputs = { INPUT_OWNER: 'acme' };
+  const full = { ...mixed.routes, 'GET /user': { login: 'acme' }, 'GET /user/repos': [repo('acme/hidden-one', { private: true })] };
+  const lost = { 'GET /user': reply(403), 'GET /users/acme/repos': [] };
+  const first = await action({ inputs, routes: full });
+  const second = await action({ inputs, routes: lost, issues: next(first.writes) });
+  const third = await action({ inputs, routes: lost, issues: next(second.writes) });
+  for (const { writes } of [second, third]) {
+    assert.equal(writes[0].body.state, 'open');
+    assert.match(writes[0].body.body, /Only public repos were checked/);
+    assert.match(writes[0].body.body, /1 workflow with a problem in private repos/);
+  }
+});
+
+test('an issue that only ever covered public repos can close', async () => {
+  const inputs = { INPUT_OWNER: 'acme' };
+  const routes = (conclusion) => ({
+    ...repoRoutes(repo('acme/open-site'), [workflow(2, { runs: [run(conclusion)] })]),
+    'GET /user': reply(403),
+    'GET /users/acme/repos': [repo('acme/open-site')],
+  });
+  const first = await action({ inputs, routes: routes('failure') });
+  const second = await action({ inputs, routes: routes('success'), issues: next(first.writes) });
+  assert.equal(second.writes[0].body.state, 'closed');
+});
+
+test('names from an earlier report are not repeated once the repo is public', async () => {
+  const first = await action({ ...mixed, visibility: 'private' });
+  assert.match(first.writes[0].body.body, /Hidden nightly/);
+  const second = await action({ ...mixed, visibility: 'public', issues: next(first.writes) });
+  assert.doesNotMatch(second.writes[0].body.body, /hidden-|Hidden/);
+});
+
+test('a full report of long rows, twice, fits in an issue', async () => {
+  const name = `acme/${'n'.repeat(95)}`;
+  const many = Array.from({ length: 120 }, (_, i) =>
+    workflow(i + 1, { name: `${i} ${'w'.repeat(200)}`, runs: [run('failure', { html_url: `https://github.com/${name}/actions/runs/50774238568` })] }),
+  );
+  const routes = repoRoutes(repo(name, { pushed_at: '2025-12-01T00:00:00Z' }), many);
+  const inputs = { INPUT_REPOS: `${name} acme/missing` };
+  const first = await action({ inputs, routes });
+  const second = await action({ inputs, routes, issues: next(first.writes) });
+  assert.match(second.writes[0].body.body, /And 80 more/);
+  assert.ok(second.writes[0].body.body.length < 65_536);
 });
