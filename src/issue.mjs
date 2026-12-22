@@ -2,11 +2,9 @@ import { describeProblems, formatTime, plural } from './report.mjs';
 
 export const MARKER = '<!-- stalecron-report -->';
 export const TITLE = 'Scheduled workflows need attention';
-const MAX_ROWS = 40; // keeps a body with an earlier report in it under GitHub's size limit
-// Hidden notes in the body, read back on the next run.
-const EARLIER = '<!-- stalecron-earlier -->';
-const PRIVATE = '<!-- stalecron-private -->';
-const PUBLIC_ONLY = '<!-- stalecron-public-only -->';
+const MAX_ROWS = 60; // keeps the body under GitHub's size limit
+// Hidden note: the open issue is also about private repos, so a check of public repos cannot clear it.
+const HAS_PRIVATE = '<!-- stalecron-has-private -->';
 
 // Code format stops a workflow name from adding links, mentions, or table cells.
 const code = (text) => `\`${text.replace(/`/g, "'").replace(/\|/g, '/').slice(0, 100)}\``;
@@ -21,7 +19,7 @@ export function redact(result, home) {
   const problems = result.workflows.filter((w) => w.problems.length);
   return {
     checkedAt: result.checkedAt,
-    namesShown: home.visibility === 'private',
+    hasPrivate: problems.some((w) => w.private !== false),
     publicOnly: result.publicOnly,
     problems: problems.filter(visible),
     hiddenProblems: problems.filter((w) => !visible(w)).length,
@@ -33,11 +31,10 @@ export function redact(result, home) {
 
 const isIncomplete = (report) => report.errors.length + report.hiddenErrors > 0;
 
-// `earlier` is the last full report, kept while a newer check could not see everything.
-export function issueBody(report, earlier = '') {
+// `sawLess`: this check could not see everything the open issue is about.
+export function issueBody(report, sawLess = false) {
   const lines = [MARKER];
-  if (report.namesShown) lines.push(PRIVATE);
-  if (report.publicOnly) lines.push(PUBLIC_ONLY);
+  if (report.hasPrivate) lines.push(HAS_PRIVATE);
   lines.push('');
   const { problems, hiddenProblems, errors, hiddenErrors } = report;
   if (problems.length) {
@@ -62,9 +59,9 @@ export function issueBody(report, earlier = '') {
     if (hiddenErrors) lines.push(`- ${plural(hiddenErrors, 'error')} in private or unknown repos (names hidden).`);
     lines.push('');
   }
+  if (sawLess) lines.push('Problems from earlier reports may still apply. They are in the edit history of this issue.', '');
   if (report.publicOnly) lines.push('Only public repos were checked, because the token does not belong to the owner.', '');
   lines.push(`Last checked: ${formatTime(report.checkedAt)}. This issue is updated by [stalecron](https://github.com/1vannce/stalecron).`);
-  if (earlier) lines.push('', EARLIER, '### Earlier report', '', 'The latest check saw less than this one, so these may still apply.', '', earlier);
   return lines.join('\n');
 }
 
@@ -74,16 +71,6 @@ const isReport = (issue) =>
   !issue.pull_request &&
   issue.body?.startsWith(MARKER) &&
   (issue.user?.login === 'github-actions[bot]' || TRUSTED.has(issue.author_association));
-
-// The last full report in an issue body, without its hidden notes.
-function earlierReport(body, report) {
-  // Written while this repo was private. Do not repeat names now that others can read them.
-  if (body.includes(PRIVATE) && !report.namesShown) return '';
-  const text = body.replace(/\r\n/g, '\n');
-  const [current, kept] = text.split(EARLIER);
-  if (kept) return kept.split('may still apply.\n\n').slice(1).join('');
-  return current.replace(/<!--.*?-->\n?/g, '').trim();
-}
 
 // Keeps one issue: opens it on the first problem, then edits, closes, or reopens that same one.
 export async function syncIssue(client, home, report) {
@@ -103,11 +90,13 @@ export async function syncIssue(client, home, report) {
     return { action: 'opened', url: created.html_url };
   }
   if (issue.state === 'closed' && !hasProblems) return { action: 'none' };
-  // A check that saw less than the last one (an error, or a token that lost the private repos)
-  // cannot say the problems are gone. It keeps the last full report and leaves the issue open.
-  const [last, kept] = issue.body.split(EARLIER);
-  const sawLess = isIncomplete(report) || (report.publicOnly && (Boolean(kept) || !last.includes(PUBLIC_ONLY)));
-  const body = issueBody(report, sawLess && issue.state === 'open' ? earlierReport(issue.body, report) : '');
+  // An unfinished check, or one whose token lost the private repos, cannot say the problems are gone.
+  // Old rows are not copied forward: a repo named there may have turned private since.
+  const open = issue.state === 'open';
+  const hadPrivate = open && issue.body.includes(HAS_PRIVATE);
+  const sawLess = open && (isIncomplete(report) || (report.publicOnly && hadPrivate));
+  const hasPrivate = report.hasPrivate || (sawLess && hadPrivate);
+  const body = issueBody({ ...report, hasPrivate }, sawLess);
   const state = hasProblems || sawLess ? 'open' : 'closed';
   const updated = await client.patch(`${path}/${issue.number}`, { body, state });
   return { action: state === issue.state ? 'updated' : state === 'closed' ? 'closed' : 'reopened', url: updated.html_url };

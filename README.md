@@ -110,7 +110,7 @@ jobs:
       - uses: 1vannce/stalecron@v0.1.0
 ```
 
-The job does not fail when it finds a problem. It fails only when the check could not finish. Then the issue stays open and keeps the last full report.
+The job does not fail when it finds a problem. It fails only when the check could not finish. Then the issue stays open, and earlier reports are in its edit history.
 
 | Input | Default | What it does |
 | --- | --- | --- |
