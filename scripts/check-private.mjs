@@ -102,11 +102,12 @@ function scanTree(root, words, report) {
 function scanPushed(root, words, report) {
   const stdin = readFileSync(0, 'utf8');
   for (const range of pushRanges(stdin)) {
+    // --text shows UTF-16 files too. Dropping the zero bytes makes their text readable.
     // %x01 marks the commit line, so a message cannot be mistaken for one.
-    const log = git(root, ['log', '-p', '--diff-merges=first-parent', '--no-color', '--no-ext-diff', '--format=%x01%h%n%B', ...range]);
+    const log = git(root, ['log', '-p', '--text', '--diff-merges=first-parent', '--no-color', '--no-ext-diff', '--format=%x01%h%n%B', ...range]);
     let commit = '';
     let file = null; // null while reading the commit message
-    for (const line of log.split(/\r?\n/)) {
+    for (const line of log.replaceAll('\0', '').split(/\r?\n/)) {
       if (line.startsWith('\x01')) {
         commit = line.slice(1);
         file = null;

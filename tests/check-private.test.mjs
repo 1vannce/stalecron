@@ -126,6 +126,13 @@ test('the script blocks a push with a private word in a message or a removed lin
   commit('chore: remove');
   assert.equal(scan().status, 0, 'the files are clean now');
   assert.equal(scan(first).status, 1, 'the history is not');
+  git('reset', '-q', '--hard', first);
+
+  write('b.txt', Buffer.from('\uFEFFone\r\nabout zebraword\r\n', 'utf16le'));
+  commit('chore: add UTF-16');
+  git('rm', '-q', 'b.txt');
+  commit('chore: remove');
+  assert.equal(scan(first).status, 1, 'UTF-16 history is read too');
 });
 
 test('the script blocks text added only in a merge commit', (t) => {
