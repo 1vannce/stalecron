@@ -7,7 +7,7 @@
 //   node scripts/check-private.mjs --pushed   also scan the messages and added lines of
 //                                             the commits being pushed (hook feeds stdin)
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,12 +74,20 @@ function git(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
+// Windows PowerShell writes UTF-16 by default, which would otherwise look binary.
+export function decode(buffer) {
+  if (buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.toString('utf16le');
+  if (buffer[0] === 0xfe && buffer[1] === 0xff) return Buffer.from(buffer.subarray(0, buffer.length & ~1)).swap16().toString('utf16le');
+  return buffer.toString('utf8');
+}
+
 function scanTree(root, words, report) {
   const files = git(root, ['ls-files', '-z']).split('\0').filter(Boolean);
   for (const file of files) {
+    for (const hit of findPrivate(file, words)) report(`${file}: ${hit.label} in the file name`);
     let text;
     try {
-      text = readFileSync(join(root, file), 'utf8');
+      text = decode(readFileSync(join(root, file)));
     } catch {
       continue; // listed but deleted in the working tree
     }
@@ -95,15 +103,17 @@ function scanPushed(root, words, report) {
   const stdin = readFileSync(0, 'utf8');
   for (const range of pushRanges(stdin)) {
     // %x01 marks the commit line, so a message cannot be mistaken for one.
-    const log = git(root, ['log', '-p', '--no-color', '--no-ext-diff', '--format=%x01%h%n%B', ...range]);
+    const log = git(root, ['log', '-p', '--diff-merges=first-parent', '--no-color', '--no-ext-diff', '--format=%x01%h%n%B', ...range]);
     let commit = '';
     let file = null; // null while reading the commit message
     for (const line of log.split(/\r?\n/)) {
       if (line.startsWith('\x01')) {
         commit = line.slice(1);
         file = null;
-      } else if (line.startsWith('diff --git ')) file = '';
-      else if (file === null) {
+      } else if (line.startsWith('diff --git ')) {
+        file = '';
+        for (const hit of findPrivate(line, words)) report(`commit ${commit}: ${hit.label} in a file name`);
+      } else if (file === null) {
         for (const hit of findPrivate(line, words)) report(`commit ${commit} message: ${hit.label}`);
       } else if (line.startsWith('+++ ')) file = line.replace(/^\+\+\+ (b\/)?/, '');
       else if (line.startsWith('+')) {
@@ -135,4 +145,5 @@ function main() {
   console.log(`No private strings in ${files} files${extra}.`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+// realpath: argv[1] keeps a symlink or junction in the path, import.meta.url does not.
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) main();

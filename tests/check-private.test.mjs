@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { findPrivate, pushRanges } from '../scripts/check-private.mjs';
 
 test('flags real user paths on every OS', () => {
@@ -62,4 +67,88 @@ test('does not take GitHub API and repo paths for user paths', () => {
   assert.deepEqual(findPrivate('GET /users/acme/repos'), []);
   assert.deepEqual(findPrivate('/repos/octo-demo/home/issues'), []);
   assert.equal(findPrivate('cd /c/Users/alice/code').length, 1);
+});
+
+// Runs the real script in a temp repo whose .private-strings holds "zebraword".
+function tempRepo(t) {
+  const base = mkdtempSync(join(tmpdir(), 'check-private-'));
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
+  const root = join(base, 'repo');
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  cpSync(fileURLToPath(new URL('../scripts/check-private.mjs', import.meta.url)), join(root, 'scripts', 'check-private.mjs'));
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  const write = (name, data) => writeFileSync(join(root, name), data);
+  const commit = (message) => (git('add', '-A'), git('commit', '-q', '--allow-empty', '-m', message), git('rev-parse', 'HEAD'));
+  git('init', '-q', '-b', 'main');
+  write('.gitignore', '.private-strings\n');
+  write('.private-strings', '# words\nzebraword\n');
+  const first = commit('chore: start');
+  const scan = (from, dir = root) => {
+    const args = [join(dir, 'scripts', 'check-private.mjs'), ...(from ? ['--pushed'] : [])];
+    const input = from ? `refs/heads/main ${git('rev-parse', 'HEAD')} refs/heads/main ${from}\n` : '';
+    const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: dir, input, encoding: 'utf8' });
+    return { status, text: stdout + stderr };
+  };
+  return { base, root, git, write, commit, scan, first };
+}
+
+test('the script passes a clean repo and blocks a private word in a file, a name, or UTF-16', (t) => {
+  const { git, write, scan } = tempRepo(t);
+  assert.equal(scan().status, 0);
+  for (const [name, data] of [
+    ['a.txt', 'about Zebraword'],
+    ['zebraword.md', 'hi'],
+    ['b.txt', Buffer.from('\uFEFFabout zebraword', 'utf16le')],
+  ]) {
+    write(name, data);
+    git('add', '-A');
+    assert.equal(scan().status, 1, name);
+    git('rm', '-qf', name);
+  }
+  assert.equal(scan().status, 0);
+});
+
+test('the script blocks a push with a private word in a message or a removed line', (t) => {
+  const { git, write, commit, scan, first } = tempRepo(t);
+  commit('chore: about Zebraword');
+  assert.match(scan(first).text, /message: personal word/);
+  assert.equal(scan(first).status, 1);
+  git('reset', '-q', '--hard', first);
+
+  write('a.txt', 'cd /home/alice/code');
+  commit('chore: add');
+  git('rm', '-q', 'a.txt');
+  commit('chore: remove');
+  assert.equal(scan().status, 0, 'the files are clean now');
+  assert.equal(scan(first).status, 1, 'the history is not');
+});
+
+test('the script blocks text added only in a merge commit', (t) => {
+  const { git, write, commit, scan, first } = tempRepo(t);
+  git('switch', '-q', '-c', 'side');
+  write('side.txt', 'x');
+  commit('chore: side');
+  git('switch', '-q', 'main');
+  write('main.txt', 'x');
+  commit('chore: main');
+  git('merge', '-q', '--no-commit', '--no-ff', 'side');
+  write('merge.txt', 'zebraword');
+  commit('chore: merge');
+  git('rm', '-q', 'merge.txt');
+  commit('chore: remove');
+  assert.equal(scan(first).status, 1);
+});
+
+test('the script still scans when run through a link', (t) => {
+  const { base, root, git, write, scan } = tempRepo(t);
+  const link = join(base, 'link');
+  symlinkSync(root, link, 'junction');
+  write('a.txt', 'zebraword');
+  git('add', '-A');
+  assert.equal(scan(null, link).status, 1);
 });
