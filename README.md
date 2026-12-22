@@ -9,16 +9,14 @@ GitHub emails a failed scheduled run only to one person, and it turns schedules 
 Needs Node 22 or newer. No other dependencies.
 
 ```sh
-npx github:1vannce/stalecron#v0.1.0 check --repo acme/site
+npx stalecron check --repo acme/site
 ```
 
 To get the `stalecron` command, install it:
 
 ```sh
-npm install -g github:1vannce/stalecron#v0.1.0
+npm install -g stalecron
 ```
-
-It is not on npm yet.
 
 ## Use
 
