@@ -1,0 +1,23 @@
+{
+  "name": "stalecron",
+  "version": "0.1.0",
+  "description": "Checks scheduled GitHub Actions workflows and reports which are failing, disabled, or about to be disabled.",
+  "keywords": ["github-actions", "cron", "schedule", "monitoring", "cli"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/1vannce/stalecron.git"
+  },
+  "homepage": "https://github.com/1vannce/stalecron#readme",
+  "bugs": "https://github.com/1vannce/stalecron/issues",
+  "bin": {
+    "stalecron": "bin/stalecron.mjs"
+  },
+  "files": ["bin", "src"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

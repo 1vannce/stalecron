@@ -1,0 +1,22 @@
+name: stalecron
+description: Checks scheduled workflows and keeps one issue about the ones that are failing, disabled, or about to be disabled.
+author: 1vannce
+branding:
+  icon: clock
+  color: orange
+inputs:
+  repos:
+    description: Repos to check, as owner/name, split by spaces or new lines. Defaults to the current repo.
+    default: ''
+  owner:
+    description: Check every repo this person owns. Private repos need a token that belongs to that person.
+    default: ''
+  token:
+    description: Token used to read workflows. The default covers the current repo. Use a secret for private repos elsewhere.
+    default: ${{ github.token }}
+  github-token:
+    description: Token used to write the issue in the current repo. Leave the default.
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: bin/action.mjs
