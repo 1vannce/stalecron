@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks a push when a tracked file, or a pushed commit (message or added line), holds a private string.
+# Turn on once per clone: git config core.hooksPath .githooks
+exec node scripts/check-private.mjs --pushed
