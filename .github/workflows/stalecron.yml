@@ -1,0 +1,23 @@
+# Example: copy this file to your repo and change @main to a release, like @v0.1.0.
+name: stalecron
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  issues: write
+  # A private repo also needs this line, so stalecron can read its workflow files:
+  # contents: read
+
+# Two runs at once could each open an issue.
+concurrency:
+  group: stalecron
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: 1vannce/stalecron@main
