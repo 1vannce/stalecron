@@ -1,0 +1,14 @@
+# Temporary. Used once to test that stalecron reports a disabled workflow. Will be removed.
+name: Temporary schedule
+
+on:
+  schedule:
+    - cron: '0 0 29 2 *'
+
+permissions: {}
+
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
