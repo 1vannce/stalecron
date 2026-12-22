@@ -9,10 +9,16 @@ GitHub emails a failed scheduled run only to one person, and it turns schedules 
 Needs Node 22 or newer. No other dependencies.
 
 ```sh
-npx stalecron check --repo acme/site
+npx github:1vannce/stalecron#v0.1.0 check --repo acme/site
 ```
 
-Or install it with `npm install -g stalecron`.
+To get the `stalecron` command, install it:
+
+```sh
+npm install -g github:1vannce/stalecron#v0.1.0
+```
+
+It is not on npm yet.
 
 ## Use
 
@@ -104,14 +110,14 @@ jobs:
       - uses: 1vannce/stalecron@v0.1.0
 ```
 
-The job does not fail when it finds a problem. It fails only when the check could not finish.
+The job does not fail when it finds a problem. It fails only when the check could not finish. Then the issue stays open and keeps the last full report.
 
 | Input | Default | What it does |
 | --- | --- | --- |
 | `repos` | the current repo | Repos to check, as `owner/name`, split by spaces or new lines |
 | `owner` | none | Check every repo this person owns |
 | `token` | the job's token | Reads workflows. For private repos elsewhere, use a secret with a fine-grained token |
-| `github-token` | the job's token | Writes the issue. Leave the default |
+| `github-token` | the job's token | Writes the issue. Leave the default. A GitHub App token would open a new issue each day |
 
 To check all your repos, save a token as a secret and pass it:
 
