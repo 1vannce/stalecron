@@ -1,0 +1,5 @@
+node_modules/
+*.tgz
+.DS_Store
+# Personal private-strings list, checked by the local pre-push hook. Never commit it.
+.private-strings
