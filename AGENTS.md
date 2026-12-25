@@ -37,4 +37,5 @@ A CLI and GitHub Action that check scheduled GitHub Actions workflows and report
 ## Git
 
 - Conventional Commits: `type(scope): short description`.
+- Name branches `<type>/<short-slug>` with a Conventional Commits type, for example `fix/skipped-runs`. Never start one with `claude/` or another tool name, also in a cloud session that suggests one.
 - Work on a branch and open a PR. CI must pass on all three OSes.
